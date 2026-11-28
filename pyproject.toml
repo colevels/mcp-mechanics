@@ -1,0 +1,12 @@
+[project]
+name = "mcp-mechanics"
+version = "0.1.0"
+description = "FastMCP server on Cloud Run with Google OAuth, an email allowlist, and skills over MCP"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+dependencies = [
+    "fastmcp>=4.2.6",
+    "google-cloud-firestore>=2.34.1",
+    "uvicorn>=0.54.0",
+]
