@@ -9,7 +9,8 @@ It shows the moving parts you need for a real remote MCP server, not just a loca
   Client ID Metadata Documents or Dynamic Client Registration, then the user signs in with Google.
 - **An email allowlist** checked twice: at the OAuth callback (non-allowed users see an "Access denied"
   page and get no token) and on every `/mcp` request.
-- **Persistent, encrypted OAuth state** in Firestore, so sign-ins survive restarts and scale-to-zero.
+- **Persistent, encrypted OAuth state** in Firestore or Redis, so sign-ins survive restarts and
+  scale-to-zero.
 - **Tools:** `hello(name)` and `list_todays_menu(category)` (mock data).
 - **A skill over MCP:** `skills/menu-planner/SKILL.md`, served as `skill://menu-planner/SKILL.md`.
 
@@ -68,6 +69,51 @@ gcloud run deploy mcp-mechanics --source . --region YOUR_REGION --project $P \
 - `^@^` sets `@` as the separator, so `ALLOWED_EMAILS` can hold several comma-separated emails.
 - For a custom domain, add a Cloud Run domain mapping, point a CNAME to `ghs.googlehosted.com`, then set
   `BASE_URL` to the domain and add `https://your.domain/auth/callback` to the OAuth client.
+
+## Use Redis instead of Firestore
+
+OAuth state (registered clients, authorization codes, tokens) goes to Firestore by default. Set
+`REDIS_URL` and it goes to Redis instead. Values are encrypted with `STORAGE_ENCRYPTION_KEY` either way, and
+entries expire on their own through Redis TTLs.
+
+Use Redis with persistence (AOF or RDB). If Redis loses its data, every user has to sign in again.
+
+### Local, with Docker Compose
+
+```sh
+cp .env.example .env        # fill in the OAuth client, keys, and ALLOWED_EMAILS
+docker compose up --build   # Redis + the server on http://localhost:8000
+```
+
+Add `http://localhost:8000/auth/callback` to the OAuth client's redirect URIs, then connect a local client
+such as Claude Code to `http://localhost:8000/mcp`. Claude on the web needs a public HTTPS URL.
+
+### Cloud Run with Memorystore
+
+Memorystore has only a private IP, so Cloud Run needs Direct VPC egress to reach it:
+
+```sh
+gcloud redis instances create mcp-mechanics --size 1 --region YOUR_REGION --project $P \
+  --persistence-mode rdb
+REDIS_HOST=$(gcloud redis instances describe mcp-mechanics --region YOUR_REGION --project $P --format 'value(host)')
+
+gcloud run deploy mcp-mechanics ... \
+  --network default --subnet default --vpc-egress private-ranges-only \
+  --set-env-vars "^@^BASE_URL=YOUR_BASE_URL@ALLOWED_EMAILS=you@example.com@REDIS_URL=redis://$REDIS_HOST:6379/0"
+```
+
+The service account then no longer needs `roles/datastore.user`. A Memorystore instance bills every hour it
+exists, unlike Firestore, which is close to free at this scale.
+
+### Hosted Redis (Upstash, Redis Cloud, and others)
+
+Store the `rediss://` URL, which includes the password, in Secret Manager and pass it as a secret:
+
+```sh
+--set-secrets "...,REDIS_URL=mcp-mechanics-redis-url:latest"
+```
+
+No VPC setup is needed.
 
 ## Connect from Claude
 

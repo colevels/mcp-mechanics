@@ -1,0 +1,25 @@
+# Local run with Redis for OAuth state.
+# 1. Add http://localhost:8000/auth/callback to your Google OAuth client's redirect URIs.
+# 2. cp .env.example .env and fill it in.
+# 3. docker compose up --build, then connect to http://localhost:8000/mcp
+services:
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+
+  mcp:
+    build: .
+    ports:
+      - "8000:8000"
+    env_file: .env
+    environment:
+      PORT: "8000"
+      BASE_URL: http://localhost:8000
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      - redis
+
+volumes:
+  redis-data:

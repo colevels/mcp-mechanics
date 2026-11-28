@@ -10,11 +10,6 @@ from fastmcp.server.auth.oauth_proxy.ui import create_error_html
 from fastmcp.server.auth.providers.google import GoogleProvider
 from fastmcp.server.dependencies import get_access_token
 from fastmcp.skills.provider import SkillsDirectoryProvider
-from key_value.aio.stores.firestore import FirestoreStore
-from key_value.aio.stores.firestore.store import (
-    FirestoreV1CollectionSanitizationStrategy,
-    FirestoreV1KeySanitizationStrategy,
-)
 from key_value.aio.wrappers.encryption import FernetEncryptionWrapper
 from starlette.requests import Request
 from starlette.responses import HTMLResponse
@@ -24,6 +19,29 @@ ALLOWED_EMAILS = {
     e.strip().lower() for e in os.environ.get("ALLOWED_EMAILS", "").split(",") if e.strip()
 }
 
+
+
+def _oauth_store():
+    """Redis when REDIS_URL is set, otherwise Firestore."""
+    if redis_url := os.environ.get("REDIS_URL"):
+        from key_value.aio.stores.redis import RedisStore
+
+        return RedisStore(url=redis_url, default_collection="mcp-oauth")
+
+    from key_value.aio.stores.firestore import FirestoreStore
+    from key_value.aio.stores.firestore.store import (
+        FirestoreV1CollectionSanitizationStrategy,
+        FirestoreV1KeySanitizationStrategy,
+    )
+
+    return FirestoreStore(
+        project=os.environ.get("GOOGLE_CLOUD_PROJECT"),
+        default_collection="mcp-oauth",
+        key_sanitization_strategy=FirestoreV1KeySanitizationStrategy(),
+        collection_sanitization_strategy=FirestoreV1CollectionSanitizationStrategy(),
+    )
+
+
 auth = GoogleProvider(
     client_id=os.environ["GOOGLE_CLIENT_ID"],
     client_secret=os.environ["GOOGLE_CLIENT_SECRET"],
@@ -31,12 +49,7 @@ auth = GoogleProvider(
     required_scopes=["openid", "https://www.googleapis.com/auth/userinfo.email"],
     jwt_signing_key=os.environ["JWT_SIGNING_KEY"],
     client_storage=FernetEncryptionWrapper(
-        key_value=FirestoreStore(
-            project=os.environ.get("GOOGLE_CLOUD_PROJECT"),
-            default_collection="mcp-oauth",
-            key_sanitization_strategy=FirestoreV1KeySanitizationStrategy(),
-            collection_sanitization_strategy=FirestoreV1CollectionSanitizationStrategy(),
-        ),
+        key_value=_oauth_store(),
         fernet=Fernet(os.environ["STORAGE_ENCRYPTION_KEY"]),
         raise_on_decryption_error=False,
     ),
